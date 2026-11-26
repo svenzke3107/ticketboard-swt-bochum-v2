@@ -1,0 +1,16 @@
+{
+  "name": "ticketboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ticketboard mit Login, Kommentaren und Screenshots (reines Node.js, SQLite, keine Fremdpakete)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js",
+    "cli": "node src/cli.js"
+  }
+}

@@ -1,0 +1,34 @@
+services:
+  app:
+    build: .
+    image: ticketboard:latest
+    restart: unless-stopped
+    # Der Container läuft unter diesem Benutzer. Er muss den Ordner ./data beschreiben dürfen.
+    # Standard 1000:1000; auf dem NAS ggf. in .env anpassen (siehe README).
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    ports:
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      DATA_DIR: /data
+      # Nur auf "true" setzen, wenn die Seite über HTTPS erreichbar ist.
+      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      # Links in Mails und Mailversand (siehe README, Abschnitt "Mailversand einrichten")
+      BASE_URL: "${BASE_URL:-}"
+      PROJECT_NAME: "${PROJECT_NAME:-Ticketboard}"
+      TICKET_PREFIX: "${TICKET_PREFIX:-WZ-}"
+      ACCOUNT_MAILS: "${ACCOUNT_MAILS:-false}"
+      NOTIFY_DELAY_SECONDS: "${NOTIFY_DELAY_SECONDS:-60}"
+      SMTP_HOST: "${SMTP_HOST:-}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_SECURE: "${SMTP_SECURE:-false}"
+      SMTP_USER: "${SMTP_USER:-}"
+      SMTP_PASS: "${SMTP_PASS:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+    volumes:
+      # Datenbank und Screenshots. Dieser Ordner kommt ins Backup.
+      - ./data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

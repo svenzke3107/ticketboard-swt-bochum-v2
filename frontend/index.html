@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticketboard</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<div id="login" hidden>
+  <form id="login-form" class="login-card" data-panel="login">
+    <h1 id="login-title">Ticketboard</h1>
+    <p class="hint">Bitte melde dich an.</p>
+    <div class="field">
+      <label class="label" for="login-name">E-Mail-Adresse</label>
+      <input id="login-name" name="username" type="text" inputmode="email" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    </div>
+    <div class="field">
+      <label class="label" for="login-pw">Passwort</label>
+      <input id="login-pw" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <p id="login-error" class="error" role="alert" hidden></p>
+    <button class="btn" type="submit">Anmelden</button>
+    <button class="linkbtn" type="button" data-action="forgot">Passwort vergessen?</button>
+  </form>
+
+  <form id="forgot-form" class="login-card" data-panel="forgot" hidden>
+    <h1>Passwort vergessen</h1>
+    <p class="hint">Gib die E-Mail-Adresse deines Kontos ein. Wenn es dazu ein Konto gibt, bekommst du einen Link zum Festlegen eines neuen Passworts.</p>
+    <div class="field">
+      <label class="label" for="forgot-email">E-Mail-Adresse</label>
+      <input id="forgot-email" type="text" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" required>
+    </div>
+    <p id="forgot-msg" class="okmsg" role="status" hidden></p>
+    <p id="forgot-error" class="error" role="alert" hidden></p>
+    <button class="btn" type="submit">Link anfordern</button>
+    <button class="linkbtn" type="button" data-action="toLogin">Zurück zur Anmeldung</button>
+  </form>
+
+  <form id="register-form" class="login-card" data-panel="register" hidden>
+    <h1>Konto anlegen</h1>
+    <p class="hint">Du wurdest eingeladen. Wähle einen Namen und ein Passwort.</p>
+    <div class="field">
+      <div class="label">E-Mail-Adresse</div>
+      <div id="reg-email" class="readonly"></div>
+    </div>
+    <div class="field">
+      <label class="label" for="reg-name">Dein Name (wird bei Tickets und Kommentaren angezeigt)</label>
+      <input id="reg-name" type="text" maxlength="40" autocomplete="name" required>
+    </div>
+    <div class="field">
+      <label class="label" for="reg-pw">Passwort (mindestens 10 Zeichen)</label>
+      <input id="reg-pw" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <div class="field">
+      <label class="label" for="reg-pw2">Passwort wiederholen</label>
+      <input id="reg-pw2" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <p id="reg-error" class="error" role="alert" hidden></p>
+    <button class="btn" type="submit">Konto anlegen</button>
+  </form>
+
+  <form id="reset-form" class="login-card" data-panel="reset" hidden>
+    <h1>Neues Passwort</h1>
+    <p class="hint">Wähle ein neues Passwort für dein Konto.</p>
+    <div class="field">
+      <label class="label" for="reset-pw">Neues Passwort (mindestens 10 Zeichen)</label>
+      <input id="reset-pw" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <div class="field">
+      <label class="label" for="reset-pw2">Passwort wiederholen</label>
+      <input id="reset-pw2" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
+    <p id="reset-error" class="error" role="alert" hidden></p>
+    <button class="btn" type="submit">Passwort speichern</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="wrap head">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+        </span>
+        <div><h1 id="app-title">Ticketboard</h1><small>Anforderungen und Tickets</small></div>
+      </div>
+      <div class="userbox">
+        <span class="who" id="who"></span>
+        <button class="btn ghost small" data-action="team" id="team-btn" hidden>Team</button>
+        <button class="btn ghost small" data-action="logout">Abmelden</button>
+        <button class="btn" data-action="new">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          Neues Ticket
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap toolbar">
+    <div class="seg" role="group" aria-label="Ansicht">
+      <button data-action="view" data-value="board" aria-pressed="true">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="10" rx="1"/><rect x="17" y="4" width="4" height="13" rx="1"/></svg>Board
+      </button>
+      <button data-action="view" data-value="list" aria-pressed="false">
+        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Liste
+      </button>
+    </div>
+    <input id="search" class="search" type="search" placeholder="Tickets suchen" aria-label="Tickets suchen">
+    <div id="filters" class="chips" role="group" aria-label="Nach Zuständigem filtern"></div>
+    <div id="count" class="count"></div>
+  </div>
+
+  <div class="wrap" id="main"></div>
+  <div id="drawer"></div>
+  <div id="modal"></div>
+  <div id="team"></div>
+  <div id="zoom"></div>
+</div>
+
+<div id="notice" role="alert" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

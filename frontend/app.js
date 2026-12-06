@@ -23,7 +23,8 @@
     selId: null, showNew: false, draft: blank(),
     commentDraft: '', editId: null, editDraft: '', delId: null,
     zoom: null,
-    team: null
+    team: null,
+    editTicket: null   // { id, title, desc } solange Titel und Beschreibung bearbeitet werden
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -248,20 +249,35 @@
     var hint = '';
     if (t.status === 'abnahme') hint = 'Wartet auf den Test durch den Inhaber. Nur der Inhaber kann auf „Ready for Deployment“ setzen.';
     else if (!isOwner()) hint = '„Ready for Deployment“ setzt der Inhaber nach der Abnahme. „Erledigt“ ist erst danach möglich.';
+    var ed = state.editTicket && state.editTicket.id === t.id ? state.editTicket : null;
+    var titleHtml = ed
+      ? '<div class="field"><label class="label" for="et-title">Titel</label>' +
+        '<input id="et-title" type="text" maxlength="200" value="' + esc(ed.title) + '"></div>'
+      : '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">' +
+        '<h2 style="font-size:20px;font-weight:650;line-height:1.3">' + esc(t.title) + '</h2>' +
+        '<button class="btn ghost small" data-action="editTicket">Bearbeiten</button></div>';
+    var descHtml = ed
+      ? '<div class="field"><label class="label" for="et-desc">Beschreibung</label>' +
+        '<textarea id="et-desc" rows="6">' + esc(ed.desc) + '</textarea>' +
+        '<div class="footer" style="justify-content:flex-start">' +
+        '<button class="btn" data-action="saveTicket"' + (ed.title.trim() ? '' : ' disabled') + '>Speichern</button>' +
+        '<button class="btn ghost" data-action="cancelTicket">Abbrechen</button></div></div>'
+      : '<div class="field"><div class="label">Beschreibung</div><p style="line-height:1.55;white-space:pre-wrap">' +
+        esc(t.desc && t.desc.trim() ? t.desc : 'Keine Beschreibung hinterlegt.') + '</p></div>';
     withFocus(box, function () {
       box.innerHTML =
         '<div class="overlay"><button class="backdrop" data-action="close" aria-label="Detailansicht schließen"></button>' +
         '<aside class="drawer" role="dialog" aria-label="Ticketdetails">' +
         '<div class="top"><div style="display:flex;align-items:center;gap:10px"><span class="label">' + KEY_PREFIX + t.id + '</span><span class="badge t-' + esc(t.type) + '">' + esc(t.type) + '</span></div>' +
         '<button class="iconbtn" data-action="close" aria-label="Schließen">' + icon(ICON_CLOSE) + '</button></div>' +
-        '<div><h2 style="font-size:20px;font-weight:650;line-height:1.3">' + esc(t.title) + '</h2>' +
+        '<div>' + titleHtml +
         '<p class="hint" style="margin-top:4px">Erstellt' + (t.creator ? ' von ' + esc(t.creator) : '') + ' am ' + esc(fmt(t.createdAt)) + '</p></div>' +
         '<div class="field"><div class="label">Status</div>' + chips('Status ändern', statusList, t.status, 'setStatus') +
         (hint ? '<p class="hint">' + esc(hint) + '</p>' : '') + '</div>' +
         '<div class="field"><div class="label">Zuständig</div>' + chips('Zuständigen ändern', [''].concat(people()), t.assignee, 'setAssignee') + '</div>' +
         '<div class="field"><div class="label">Priorität</div>' + chips('Priorität ändern', PRIOS, t.prio, 'setPrio') + '</div>' +
         '<div class="field"><div class="label">Typ</div>' + chips('Typ ändern', TYPES, t.type, 'setType') + '</div>' +
-        '<div class="field"><div class="label">Beschreibung</div><p style="line-height:1.55;white-space:pre-wrap">' + esc(t.desc && t.desc.trim() ? t.desc : 'Keine Beschreibung hinterlegt.') + '</p></div>' +
+        descHtml +
         '<div class="field"><div class="label">Screenshots (' + t.shots.length + ')</div>' + shotsHtml(t.shots, 'rmShot') +
         '<label class="hint" for="shot-input">Bilddatei auswählen oder im Kommentarfeld mit Strg+V einfügen</label>' +
         '<input id="shot-input" type="file" accept="image/*" multiple></div>' +
@@ -468,7 +484,7 @@
     if (!state.me || document.hidden) return;
     loadAll().then(function () {
       renderFilters(); renderMain();
-      if (!state.editId && !state.delId && !state.commentDraft) renderDrawer();
+      if (!state.editId && !state.delId && !state.commentDraft && !state.editTicket) renderDrawer();
     }).catch(function () { /* beim nächsten Durchlauf erneut */ });
   }
 
@@ -518,8 +534,8 @@
     else if (a === 'logout') {
       api('POST', '/api/logout', {}).catch(function () { /* egal */ }).then(function () { showLogin(); });
     }
-    else if (a === 'open') { state.selId = Number(id); state.commentDraft = ''; state.editId = null; state.delId = null; renderDrawer(); }
-    else if (a === 'close') { state.selId = null; state.editId = null; state.delId = null; renderDrawer(); }
+    else if (a === 'open') { state.selId = Number(id); state.commentDraft = ''; state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
+    else if (a === 'close') { state.selId = null; state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
     else if (a === 'new') { state.draft = blank(); state.showNew = true; renderModal(); }
     else if (a === 'closeNew') { state.showNew = false; renderModal(); }
     else if (a === 'setStatus' && t) { mutate(api('PATCH', '/api/tickets/' + t.id, { status: v })); }
@@ -539,6 +555,15 @@
     else if (a === 'editComment' && t) {
       var c = t.comments.filter(function (x) { return String(x.id) === id; })[0];
       if (c && state.me && c.userId === state.me.id) { state.editId = c.id; state.editDraft = c.text; state.delId = null; renderDrawer(); }
+    }
+    else if (a === 'editTicket' && t) { state.editTicket = { id: t.id, title: t.title, desc: t.desc || '' }; renderDrawer(); }
+    else if (a === 'cancelTicket') { state.editTicket = null; renderDrawer(); }
+    else if (a === 'saveTicket' && state.editTicket) {
+      var et = state.editTicket;
+      if (!et.title.trim()) return;
+      mutate(api('PATCH', '/api/tickets/' + et.id, { title: et.title.trim(), desc: et.desc }).then(function (nt) {
+        state.editTicket = null; return nt;
+      }));
     }
     else if (a === 'saveEdit' && state.editId) {
       var txt = state.editDraft.trim();
@@ -585,6 +610,12 @@
     else if (id === 'nt-desc') { state.draft.desc = e.target.value; }
     else if (id === 'cm-input') { state.commentDraft = e.target.value; }
     else if (id === 'cm-edit') { state.editDraft = e.target.value; }
+    else if (id === 'et-title' && state.editTicket) {
+      state.editTicket.title = e.target.value;
+      var sb = document.querySelector('[data-action="saveTicket"]');
+      if (sb) sb.disabled = !state.editTicket.title.trim();
+    }
+    else if (id === 'et-desc' && state.editTicket) { state.editTicket.desc = e.target.value; }
     else if (id === 'inv-email' && state.team) {
       state.team.email = e.target.value;
       var ib = document.querySelector('[data-action="invite"]');
@@ -610,7 +641,7 @@
     if (state.zoom) { state.zoom = null; renderZoom(); }
     else if (state.team) { state.team = null; renderTeam(); }
     else if (state.showNew) { state.showNew = false; renderModal(); }
-    else if (state.selId && (state.editId || state.delId)) { state.editId = null; state.delId = null; renderDrawer(); }
+    else if (state.selId && (state.editId || state.delId || state.editTicket)) { state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
     else if (state.selId) { state.selId = null; renderDrawer(); }
   });
 

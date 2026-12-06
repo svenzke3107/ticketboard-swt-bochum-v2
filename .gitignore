@@ -1,0 +1,9 @@
+# Laufzeitdaten: Datenbank, Screenshots, Backups (gehören ins Backup, nicht ins Repository)
+data/
+
+# Lokale Einstellungen mit Zugangsdaten (SMTP_PASS usw.)
+.env
+
+# Sonstiges
+node_modules/
+.DS_Store

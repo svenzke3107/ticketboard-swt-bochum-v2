@@ -6,7 +6,7 @@ Ein kleines Ticketsystem für ein Entwicklerteam: Board mit sechs Spalten, Login
 
 - **Board und Liste** mit Suche und Filter nach Zuständigem
 - **Status:** Backlog → In Arbeit → Im Test → Abnahme → Ready for Deployment → Erledigt
-- **Tickets** mit Titel, Beschreibung, Typ (Feature, Bug, Anforderung), Priorität und Zuständigem
+- **Tickets** mit Titel, Beschreibung, Typ (Feature, Bug, Anforderung), Priorität und Zuständigem; Titel und Beschreibung lassen sich in der Detailansicht über „Bearbeiten“ nachträglich ändern
 - **Kommentare:** jeder kann kommentieren, bearbeiten und löschen darf nur der Verfasser
 - **Screenshots:** per Dateiauswahl oder Strg+V, werden im Browser auf max. 1600 px verkleinert
 - **Login** mit E-Mail und Passwort, Konten nur per Einladung des Inhabers (Link wird selbst weitergegeben)
@@ -169,7 +169,7 @@ Die Daten in `data/` bleiben erhalten. Vorher `./scripts/backup.sh` laufen lasse
 
 ## Bekannte Grenzen
 
-- Kein Löschen von Tickets, kein Bearbeiten von Titel und Beschreibung nach dem Anlegen (der Server kann es per `PATCH`, die Oberfläche bietet es noch nicht an)
+- Kein Löschen von Tickets
 - Mails gibt es nur bei Abnahme und Ready for Deployment (optional Einladung und Passwort-Reset); keine weiteren Benachrichtigungen, kein Verlauf der Statusänderungen, keine Einstellung pro Person
 - Der Mailversand ist nur gegen einen Test-Server geprüft, nicht gegen echte Anbieter (IONOS, Microsoft 365 …). Bei Problemen steht der Fehler im Log (`docker compose logs app`); der Einladungslink bleibt trotzdem nutzbar
 - Die E-Mail-Adresse eines Kontos lässt sich nur per `set-email` ändern, nicht in der Oberfläche

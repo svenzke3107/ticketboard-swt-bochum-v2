@@ -24,7 +24,9 @@
     commentDraft: '', editId: null, editDraft: '', delId: null,
     zoom: null,
     team: null,
-    editTicket: null   // { id, title, desc } solange Titel und Beschreibung bearbeitet werden
+    editTicket: null,  // { id, title, desc } solange Titel und Beschreibung bearbeitet werden
+    showArchive: false, // true = archivierte Tickets anzeigen statt des Boards
+    delTicket: null     // Ticket-ID, solange die Rückfrage zum Löschen offen ist
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -63,6 +65,9 @@
     if (to === 'done') return t.status === 'ready';
     return true;
   }
+
+  /** Spiegelt die Archiv-Regel des Servers. */
+  function archiveAllowed(t) { return isOwner() || t.status === 'done'; }
 
   var toastTimer = null;
   function toast(message) {
@@ -133,6 +138,7 @@
   function filtered() {
     var q = state.search.trim().toLowerCase();
     return state.tickets.filter(function (t) {
+      if (!!t.archived !== state.showArchive) return false;
       var okP = state.filter === 'Alle' || t.assignee === state.filter;
       var okT = !q || (KEY_PREFIX + t.id + ' ' + t.title).toLowerCase().indexOf(q) !== -1;
       return okP && okT;
@@ -160,9 +166,13 @@
 
   function renderMain() {
     var items = filtered();
-    $('count').textContent = items.length === 1 ? '1 Ticket' : items.length + ' Tickets';
+    $('count').textContent = (items.length === 1 ? '1 Ticket' : items.length + ' Tickets') + (state.showArchive ? ' im Archiv' : '');
+    var archivedCount = state.tickets.filter(function (t) { return t.archived; }).length;
+    var ab = $('archive-btn');
+    ab.textContent = state.showArchive ? 'Zurück zum Board' : 'Archiv (' + archivedCount + ')';
+    ab.setAttribute('aria-pressed', String(state.showArchive));
     var html;
-    if (state.view === 'board') {
+    if (state.view === 'board' && !state.showArchive) {
       html = '<main class="board">' + STATUSES.map(function (s) {
         var cards = items.filter(function (t) { return t.status === s.id; });
         return '<section class="column">' +
@@ -183,20 +193,21 @@
             '<span><span class="badge s-' + s.id + '">' + esc(s.label) + '</span></span>' +
             '<span class="muted">' + esc(t.assignee || 'Offen') + '</span></div>';
         }).join('') +
-        (items.length ? '' : '<div class="tr"><span></span><span class="muted">Keine Tickets gefunden</span></div>') +
+        (items.length ? '' : '<div class="tr"><span></span><span class="muted">' + (state.showArchive ? 'Keine archivierten Tickets' : 'Keine Tickets gefunden') + '</span></div>') +
         '</div></div></main>';
     }
     $('main').innerHTML = html;
   }
 
-  /** list: Texte oder { id, label, disabled }. */
-  function chips(label, list, current, action) {
+  /** list: Texte oder { id, label, disabled }. locked: alle Chips gesperrt (archiviertes Ticket). */
+  function chips(label, list, current, action, locked) {
     return '<div class="chips" role="group" aria-label="' + esc(label) + '">' + list.map(function (o) {
       var id = typeof o === 'string' ? o : o.id;
       var text = typeof o === 'string' ? (o === '' ? 'Offen' : o) : o.label;
-      var disabled = typeof o !== 'string' && o.disabled;
+      var disabled = locked || (typeof o !== 'string' && o.disabled);
+      var why = locked ? 'Archiviert. Zuerst wiederherstellen.' : 'Das darf nur der Inhaber.';
       return '<button class="chip big" data-key="' + action + '-' + esc(id) + '" data-action="' + action + '" data-value="' + esc(id) + '" aria-pressed="' + (id === current) + '"' +
-        (disabled ? ' disabled title="Das darf nur der Inhaber."' : '') + '>' + esc(text) + '</button>';
+        (disabled ? ' disabled title="' + why + '"' : '') + '>' + esc(text) + '</button>';
     }).join('') + '</div>';
   }
 
@@ -204,7 +215,7 @@
     return '<div class="shots">' + shots.map(function (s) {
       return '<div class="shot">' +
         '<button class="thumb" data-action="zoom" data-id="' + esc(s.id) + '" aria-label="Screenshot vergrößern: ' + esc(s.name) + '"><img src="' + esc(s.src) + '" alt="' + esc(s.name) + '"></button>' +
-        '<button class="rm" data-action="' + removeAction + '" data-id="' + esc(s.id) + '" aria-label="Screenshot entfernen: ' + esc(s.name) + '">Entfernen</button></div>';
+        (removeAction ? '<button class="rm" data-action="' + removeAction + '" data-id="' + esc(s.id) + '" aria-label="Screenshot entfernen: ' + esc(s.name) + '">Entfernen</button>' : '') + '</div>';
     }).join('') + '</div>';
   }
 
@@ -219,7 +230,8 @@
   }
 
   function commentHtml(c) {
-    var own = state.me && c.userId === state.me.id;
+    var sel = ticket(state.selId);
+    var own = state.me && c.userId === state.me.id && !(sel && sel.archived);
     var head = esc(c.who) + (c.at ? ' · ' + esc(fmt(c.at)) : '') + (c.edited ? ' · bearbeitet' : '');
     if (own && state.editId === c.id) {
       return '<div class="comment"><b>' + esc(c.who) + '</b>' +
@@ -249,13 +261,32 @@
     var hint = '';
     if (t.status === 'abnahme') hint = 'Wartet auf den Test durch den Inhaber. Nur der Inhaber kann auf „Ready for Deployment“ setzen.';
     else if (!isOwner()) hint = '„Ready for Deployment“ setzt der Inhaber nach der Abnahme. „Erledigt“ ist erst danach möglich.';
-    var ed = state.editTicket && state.editTicket.id === t.id ? state.editTicket : null;
+    var arch = !!t.archived;
+    if (arch) hint = '';
+    var ed = !arch && state.editTicket && state.editTicket.id === t.id ? state.editTicket : null;
     var titleHtml = ed
       ? '<div class="field"><label class="label" for="et-title">Titel</label>' +
         '<input id="et-title" type="text" maxlength="200" value="' + esc(ed.title) + '"></div>'
       : '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">' +
         '<h2 style="font-size:20px;font-weight:650;line-height:1.3">' + esc(t.title) + '</h2>' +
-        '<button class="btn ghost small" data-action="editTicket">Bearbeiten</button></div>';
+        (arch ? '' : '<button class="btn ghost small" data-action="editTicket">Bearbeiten</button>') + '</div>';
+    var archBanner = arch
+      ? '<div class="archived-note" role="status"><span>Archiviert am ' + esc(fmt(t.archivedAt)) + '. Das Ticket ist schreibgeschützt.</span>' +
+        '<button class="btn small" data-action="restoreTicket">Wiederherstellen</button></div>'
+      : '';
+    var manage;
+    if (state.delTicket === t.id) {
+      manage = '<div class="cactions" role="alert"><span class="label" style="align-self:center">' + KEY_PREFIX + t.id +
+        ' mit allen Kommentaren und Screenshots endgültig löschen? Das lässt sich nicht rückgängig machen.</span>' +
+        '<button class="btn" style="background:var(--danger)" data-action="confirmDelTicket">Ja, endgültig löschen</button>' +
+        '<button class="btn ghost" data-action="cancelDelTicket">Abbrechen</button></div>';
+    } else {
+      manage = '<div class="cactions">' +
+        (arch ? '' : '<button class="btn ghost small" data-action="archiveTicket"' +
+          (archiveAllowed(t) ? '' : ' disabled title="Entwickler können nur erledigte Tickets archivieren."') + '>Archivieren</button>') +
+        (isOwner() ? '<button class="btn ghost small danger" data-action="delTicket">Löschen</button>' : '') + '</div>' +
+        (!arch && !archiveAllowed(t) ? '<p class="hint">Archivieren ist für Entwickler möglich, sobald das Ticket erledigt ist.</p>' : '');
+    }
     var descHtml = ed
       ? '<div class="field"><label class="label" for="et-desc">Beschreibung</label>' +
         '<textarea id="et-desc" rows="6">' + esc(ed.desc) + '</textarea>' +
@@ -270,22 +301,24 @@
         '<aside class="drawer" role="dialog" aria-label="Ticketdetails">' +
         '<div class="top"><div style="display:flex;align-items:center;gap:10px"><span class="label">' + KEY_PREFIX + t.id + '</span><span class="badge t-' + esc(t.type) + '">' + esc(t.type) + '</span></div>' +
         '<button class="iconbtn" data-action="close" aria-label="Schließen">' + icon(ICON_CLOSE) + '</button></div>' +
+        archBanner +
         '<div>' + titleHtml +
         '<p class="hint" style="margin-top:4px">Erstellt' + (t.creator ? ' von ' + esc(t.creator) : '') + ' am ' + esc(fmt(t.createdAt)) + '</p></div>' +
-        '<div class="field"><div class="label">Status</div>' + chips('Status ändern', statusList, t.status, 'setStatus') +
+        '<div class="field"><div class="label">Status</div>' + chips('Status ändern', statusList, t.status, 'setStatus', arch) +
         (hint ? '<p class="hint">' + esc(hint) + '</p>' : '') + '</div>' +
-        '<div class="field"><div class="label">Zuständig</div>' + chips('Zuständigen ändern', [''].concat(people()), t.assignee, 'setAssignee') + '</div>' +
-        '<div class="field"><div class="label">Priorität</div>' + chips('Priorität ändern', PRIOS, t.prio, 'setPrio') + '</div>' +
-        '<div class="field"><div class="label">Typ</div>' + chips('Typ ändern', TYPES, t.type, 'setType') + '</div>' +
+        '<div class="field"><div class="label">Zuständig</div>' + chips('Zuständigen ändern', [''].concat(people()), t.assignee, 'setAssignee', arch) + '</div>' +
+        '<div class="field"><div class="label">Priorität</div>' + chips('Priorität ändern', PRIOS, t.prio, 'setPrio', arch) + '</div>' +
+        '<div class="field"><div class="label">Typ</div>' + chips('Typ ändern', TYPES, t.type, 'setType', arch) + '</div>' +
         descHtml +
-        '<div class="field"><div class="label">Screenshots (' + t.shots.length + ')</div>' + shotsHtml(t.shots, 'rmShot') +
-        '<label class="hint" for="shot-input">Bilddatei auswählen oder im Kommentarfeld mit Strg+V einfügen</label>' +
-        '<input id="shot-input" type="file" accept="image/*" multiple></div>' +
+        '<div class="field"><div class="label">Screenshots (' + t.shots.length + ')</div>' + shotsHtml(t.shots, arch ? null : 'rmShot') +
+        (arch ? '' : '<label class="hint" for="shot-input">Bilddatei auswählen oder im Kommentarfeld mit Strg+V einfügen</label>' +
+          '<input id="shot-input" type="file" accept="image/*" multiple>') + '</div>' +
         '<div class="field" style="padding-top:16px;border-top:1px solid var(--line);gap:12px"><div class="label">Kommentare (' + t.comments.length + ')</div>' +
         t.comments.map(commentHtml).join('') +
-        '<label class="label" for="cm-input">Neuer Kommentar</label>' +
-        '<textarea id="cm-input" rows="3" placeholder="Rückfrage, Notiz oder Update">' + esc(state.commentDraft) + '</textarea>' +
-        '<div><button class="btn" data-action="addComment">Kommentar senden</button></div></div>' +
+        (arch ? '' : '<label class="label" for="cm-input">Neuer Kommentar</label>' +
+          '<textarea id="cm-input" rows="3" placeholder="Rückfrage, Notiz oder Update">' + esc(state.commentDraft) + '</textarea>' +
+          '<div><button class="btn" data-action="addComment">Kommentar senden</button></div>') + '</div>' +
+        '<div class="field" style="padding-top:16px;border-top:1px solid var(--line)"><div class="label">Ticket verwalten</div>' + manage + '</div>' +
         '</aside></div>';
     });
   }
@@ -484,7 +517,7 @@
     if (!state.me || document.hidden) return;
     loadAll().then(function () {
       renderFilters(); renderMain();
-      if (!state.editId && !state.delId && !state.commentDraft && !state.editTicket) renderDrawer();
+      if (!state.editId && !state.delId && !state.commentDraft && !state.editTicket && !state.delTicket) renderDrawer();
     }).catch(function () { /* beim nächsten Durchlauf erneut */ });
   }
 
@@ -534,8 +567,33 @@
     else if (a === 'logout') {
       api('POST', '/api/logout', {}).catch(function () { /* egal */ }).then(function () { showLogin(); });
     }
-    else if (a === 'open') { state.selId = Number(id); state.commentDraft = ''; state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
-    else if (a === 'close') { state.selId = null; state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
+    else if (a === 'open') { state.selId = Number(id); state.commentDraft = ''; state.editId = null; state.delId = null; state.editTicket = null; state.delTicket = null; renderDrawer(); }
+    else if (a === 'close') { state.selId = null; state.editId = null; state.delId = null; state.editTicket = null; state.delTicket = null; renderDrawer(); }
+    else if (a === 'toggleArchive') { state.showArchive = !state.showArchive; renderMain(); }
+    else if (a === 'archiveTicket' && t) {
+      mutate(api('POST', '/api/tickets/' + t.id + '/archive', {}).then(function (nt) {
+        state.editTicket = null; state.editId = null; state.delId = null;
+        toast(KEY_PREFIX + nt.id + ' wurde archiviert.');
+        return nt;
+      }));
+    }
+    else if (a === 'restoreTicket' && t) {
+      mutate(api('POST', '/api/tickets/' + t.id + '/restore', {}).then(function (nt) {
+        toast(KEY_PREFIX + nt.id + ' ist wieder auf dem Board.');
+        return nt;
+      }));
+    }
+    else if (a === 'delTicket' && t) { state.delTicket = t.id; renderDrawer(); }
+    else if (a === 'cancelDelTicket') { state.delTicket = null; renderDrawer(); }
+    else if (a === 'confirmDelTicket' && t && state.delTicket === t.id) {
+      el.disabled = true;
+      api('DELETE', '/api/tickets/' + t.id).then(function () {
+        state.tickets = state.tickets.filter(function (x) { return x.id !== t.id; });
+        state.selId = null; state.delTicket = null; state.editTicket = null;
+        renderMain(); renderDrawer();
+        toast(KEY_PREFIX + t.id + ' wurde gelöscht.');
+      }).catch(function (err) { toastError(err); el.disabled = false; });
+    }
     else if (a === 'new') { state.draft = blank(); state.showNew = true; renderModal(); }
     else if (a === 'closeNew') { state.showNew = false; renderModal(); }
     else if (a === 'setStatus' && t) { mutate(api('PATCH', '/api/tickets/' + t.id, { status: v })); }
@@ -641,7 +699,7 @@
     if (state.zoom) { state.zoom = null; renderZoom(); }
     else if (state.team) { state.team = null; renderTeam(); }
     else if (state.showNew) { state.showNew = false; renderModal(); }
-    else if (state.selId && (state.editId || state.delId || state.editTicket)) { state.editId = null; state.delId = null; state.editTicket = null; renderDrawer(); }
+    else if (state.selId && (state.editId || state.delId || state.editTicket || state.delTicket)) { state.editId = null; state.delId = null; state.editTicket = null; state.delTicket = null; renderDrawer(); }
     else if (state.selId) { state.selId = null; renderDrawer(); }
   });
 

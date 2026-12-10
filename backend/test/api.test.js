@@ -155,6 +155,70 @@ test('Screenshots: hinzufügen und entfernen, Fremddateien werden abgelehnt', as
   assert.equal(fs.readdirSync(uploads).length, before - 1);
 });
 
+test('Archiv: Entwickler nur erledigte Tickets, archivierte sind schreibgeschützt', async () => {
+  const dev = await client('Dev 1');
+  const owner = await client('Inhaber');
+  const t = (await dev.call('POST', '/api/tickets', { title: 'Archiv', type: 'Feature', prio: 'Mittel' })).body;
+  assert.equal(t.archived, false);
+
+  // Entwickler: offenes Ticket nicht archivierbar
+  assert.equal((await dev.call('POST', `/api/tickets/${t.id}/archive`, {})).status, 403);
+
+  // Inhaber: jederzeit
+  const archived = await owner.call('POST', `/api/tickets/${t.id}/archive`, {});
+  assert.equal(archived.status, 200);
+  assert.equal(archived.body.archived, true);
+  assert.ok(archived.body.archivedAt);
+  assert.equal((await owner.call('POST', `/api/tickets/${t.id}/archive`, {})).status, 409);
+
+  // Schreibgeschützt: Felder, Status, Kommentare, Screenshots
+  assert.equal((await dev.call('PATCH', `/api/tickets/${t.id}`, { title: 'Neu' })).status, 409);
+  assert.equal((await owner.call('PATCH', `/api/tickets/${t.id}`, { status: 'doing' })).status, 409);
+  assert.equal((await dev.call('POST', `/api/tickets/${t.id}/comments`, { text: 'Hallo' })).status, 409);
+  assert.equal((await dev.call('POST', `/api/tickets/${t.id}/shots`, { name: 'x.png', dataUrl: PNG })).status, 409);
+
+  // Bleibt in der Liste, mit Kennzeichen
+  const list = (await dev.call('GET', '/api/tickets')).body;
+  assert.equal(list.find((x) => x.id === t.id).archived, true);
+
+  // Wiederherstellen darf jeder; danach wieder änderbar
+  const restored = await dev.call('POST', `/api/tickets/${t.id}/restore`, {});
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.archived, false);
+  assert.equal(restored.body.archivedAt, null);
+  assert.equal((await dev.call('PATCH', `/api/tickets/${t.id}`, { title: 'Neu' })).status, 200);
+
+  // Entwickler: erledigtes Ticket archivierbar
+  await owner.call('PATCH', `/api/tickets/${t.id}`, { status: 'done' });
+  assert.equal((await dev.call('POST', `/api/tickets/${t.id}/archive`, {})).status, 200);
+});
+
+test('Löschen: nur der Inhaber, mit Kommentaren und Screenshot-Dateien', async () => {
+  const dev = await client('Dev 1');
+  const owner = await client('Inhaber');
+  const t = (await dev.call('POST', '/api/tickets', {
+    title: 'Weg damit', type: 'Bug', prio: 'Niedrig', shots: [{ name: 'a.png', dataUrl: PNG }],
+  })).body;
+  const withComment = (await dev.call('POST', `/api/tickets/${t.id}/comments`, { text: 'Notiz' })).body;
+  const cid = withComment.comments[0].id;
+  const shotId = t.shots[0].id;
+
+  const uploads = path.join(process.env.DATA_DIR, 'uploads');
+  const before = fs.readdirSync(uploads).length;
+
+  assert.equal((await dev.call('DELETE', `/api/tickets/${t.id}`)).status, 403);
+
+  const del = await owner.call('DELETE', `/api/tickets/${t.id}`);
+  assert.equal(del.status, 200);
+  assert.equal(del.body.deleted, t.id);
+
+  assert.equal(fs.readdirSync(uploads).length, before - 1);
+  assert.ok(!(await owner.call('GET', '/api/tickets')).body.some((x) => x.id === t.id));
+  assert.equal((await dev.call('PATCH', `/api/comments/${cid}`, { text: 'x' })).status, 404);
+  assert.equal((await owner.call('GET', `/api/shots/${shotId}/file`)).status, 404);
+  assert.equal((await owner.call('DELETE', `/api/tickets/${t.id}`)).status, 404);
+});
+
 test('Ungültige Eingaben werden abgelehnt', async () => {
   const dev = await client('Dev 1');
   assert.equal((await dev.call('POST', '/api/tickets', { title: '', type: 'Bug', prio: 'Hoch' })).status, 400);

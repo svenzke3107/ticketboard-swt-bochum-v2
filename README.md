@@ -8,6 +8,8 @@ Ein kleines Ticketsystem für ein Entwicklerteam: Board mit sechs Spalten, Login
 - **Status:** Backlog → In Arbeit → Im Test → Abnahme → Ready for Deployment → Erledigt
 - **Tickets** mit Titel, Beschreibung, Typ (Feature, Bug, Anforderung), Priorität und Zuständigem; Titel und Beschreibung lassen sich in der Detailansicht über „Bearbeiten“ nachträglich ändern
 - **Kommentare:** jeder kann kommentieren, bearbeiten und löschen darf nur der Verfasser
+- **Archiv:** Tickets lassen sich archivieren; sie verschwinden vom Board, bleiben unter **Archiv** lesbar und lassen sich wiederherstellen
+- **Löschen:** der Inhaber kann Tickets nach einer Rückfrage endgültig löschen, samt Kommentaren und Screenshots
 - **Screenshots:** per Dateiauswahl oder Strg+V, werden im Browser auf max. 1600 px verkleinert
 - **Login** mit E-Mail und Passwort, Konten nur per Einladung des Inhabers (Link wird selbst weitergegeben)
 - **Mail bei Abnahme und Ready for Deployment** (optional, sobald SMTP eingerichtet ist)
@@ -22,6 +24,16 @@ Ein kleines Ticketsystem für ein Entwicklerteam: Board mit sechs Spalten, Login
 | alle anderen | jeder angemeldete Nutzer |
 
 Der Server erzwingt die Regel. Die Oberfläche sperrt die nicht erlaubten Status zusätzlich.
+
+### Archiv und Löschen
+
+| Aktion | Wer darf das? |
+|---|---|
+| **Archivieren** | der Inhaber jederzeit, Entwickler nur Tickets in „Erledigt“ |
+| **Wiederherstellen** | jeder angemeldete Nutzer |
+| **Endgültig löschen** | nur der Inhaber, nach einer Rückfrage |
+
+Archivierte Tickets sind schreibgeschützt: Status, Felder, Kommentare und Screenshots lassen sich erst nach dem Wiederherstellen ändern. Beim Löschen entfernt der Server auch Kommentare und Screenshot-Dateien; das lässt sich nur aus einer Datensicherung zurückholen. Regeln im Code: `checkArchive` und `checkDelete` in `backend/src/tickets.js`.
 
 ## Aufbau
 
@@ -129,7 +141,7 @@ Voraussetzung: Node.js ab 22.5.
 cd backend
 node src/cli.js add-user "Test" owner      # legt data/ im Projektordner an
 node src/server.js                          # http://localhost:3000
-npm test                                    # 12 automatische Tests
+npm test                                    # 34 automatische Tests
 ```
 
 Es gibt keine Abhängigkeiten, ein `npm install` ist nicht nötig. Die Datenbank nutzt das in Node eingebaute `node:sqlite`, das in Node 22 noch als experimentell gilt. Deshalb ist im Dockerfile die Version 22 festgelegt. Nach einem Wechsel der Node-Version zuerst die Tests laufen lassen.
@@ -169,7 +181,6 @@ Die Daten in `data/` bleiben erhalten. Vorher `./scripts/backup.sh` laufen lasse
 
 ## Bekannte Grenzen
 
-- Kein Löschen von Tickets
 - Mails gibt es nur bei Abnahme und Ready for Deployment (optional Einladung und Passwort-Reset); keine weiteren Benachrichtigungen, kein Verlauf der Statusänderungen, keine Einstellung pro Person
 - Der Mailversand ist nur gegen einen Test-Server geprüft, nicht gegen echte Anbieter (IONOS, Microsoft 365 …). Bei Problemen steht der Fehler im Log (`docker compose logs app`); der Einladungslink bleibt trotzdem nutzbar
 - Die E-Mail-Adresse eines Kontos lässt sich nur per `set-email` ändern, nicht in der Oberfläche

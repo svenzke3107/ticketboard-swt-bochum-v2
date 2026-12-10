@@ -146,3 +146,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .linkbox{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
 .linkbox code{font-size:12px;word-break:break-all;user-select:all}
 .section-title{font-size:14px;font-weight:650}
+/* Archiv und Löschen */
+.btn.ghost.danger{color:var(--danger);border-color:var(--danger)}
+.archived-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);font-size:13px}
+#archive-btn[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}

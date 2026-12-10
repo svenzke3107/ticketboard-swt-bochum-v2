@@ -64,6 +64,8 @@ function shape(row, comments, shots) {
     creator: row.creator || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    archived: !!row.archived_at,
+    archivedAt: row.archived_at || null,
     comments: comments.map((c) => ({
       id: c.id, userId: c.user_id, who: c.author_name, text: c.text, edited: !!c.edited, at: c.created_at,
     })),
@@ -72,7 +74,7 @@ function shape(row, comments, shots) {
 }
 
 const TICKET_SQL = `
-  SELECT t.id, t.title, t.description, t.type, t.prio, t.status, t.created_at, t.updated_at,
+  SELECT t.id, t.title, t.description, t.type, t.prio, t.status, t.created_at, t.updated_at, t.archived_at,
          a.name AS assignee, c.name AS creator
   FROM tickets t
   LEFT JOIN users a ON a.id = t.assignee_id
@@ -90,6 +92,13 @@ function ticketById(id) {
 function mustTicket(id) {
   const t = ticketById(id);
   if (!t) throw new HttpError(404, 'Ticket nicht gefunden.');
+  return t;
+}
+
+/** Archivierte Tickets sind schreibgeschützt, bis sie wiederhergestellt werden. */
+function mustActiveTicket(id) {
+  const t = mustTicket(id);
+  if (t.archived) throw new HttpError(409, 'Das Ticket ist archiviert. Stelle es zuerst wieder her, um es zu ändern.');
   return t;
 }
 
@@ -164,6 +173,21 @@ function checkStatusChange(user, from, to) {
   }
 }
 
+/**
+ * Archiv-Regel:
+ *  - Archivieren: der Inhaber jederzeit, Entwickler nur erledigte Tickets.
+ *  - Wiederherstellen: jeder angemeldete Nutzer.
+ *  - Endgültig löschen: nur der Inhaber.
+ */
+function checkArchive(user, ticket) {
+  if (user.role === 'owner') return;
+  if (ticket.status !== 'done') throw new HttpError(403, 'Entwickler können nur erledigte Tickets archivieren.');
+}
+
+function checkDelete(user) {
+  if (user.role !== 'owner') throw new HttpError(403, 'Nur der Inhaber kann Tickets löschen.');
+}
+
 /* ---------- Routen ---------- */
 
 /** Trägt alle Ticket-Routen im Router (siehe server.js) ein. */
@@ -200,7 +224,7 @@ function register(route) {
 
   route('PATCH', '/api/tickets/:id', (ctx) => {
     const id = parseId(ctx.params.id);
-    const current = mustTicket(id);
+    const current = mustActiveTicket(id);
     const b = ctx.body;
     const sets = [];
     const values = [];
@@ -225,11 +249,41 @@ function register(route) {
     ctx.json(ticketById(id));
   });
 
+  /* ----- Archiv und Löschen ----- */
+
+  route('POST', '/api/tickets/:id/archive', (ctx) => {
+    const id = parseId(ctx.params.id);
+    const current = mustActiveTicket(id);
+    checkArchive(ctx.user, current);
+    db.prepare("UPDATE tickets SET archived_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id);
+    ctx.json(ticketById(id));
+  });
+
+  route('POST', '/api/tickets/:id/restore', (ctx) => {
+    const id = parseId(ctx.params.id);
+    const current = mustTicket(id);
+    if (current.archived) {
+      db.prepare("UPDATE tickets SET archived_at = NULL, updated_at = datetime('now') WHERE id = ?").run(id);
+    }
+    ctx.json(ticketById(id));
+  });
+
+  route('DELETE', '/api/tickets/:id', (ctx) => {
+    checkDelete(ctx.user);
+    const id = parseId(ctx.params.id);
+    mustTicket(id);
+    const files = db.prepare('SELECT file FROM shots WHERE ticket_id = ?').all(id).map((s) => s.file);
+    // Kommentare und Screenshot-Einträge löscht die Datenbank mit (ON DELETE CASCADE).
+    db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
+    removeFiles(files);
+    ctx.json({ deleted: id });
+  });
+
   /* ----- Kommentare ----- */
 
   route('POST', '/api/tickets/:id/comments', (ctx) => {
     const id = parseId(ctx.params.id);
-    mustTicket(id);
+    mustActiveTicket(id);
     const body = text(ctx.body.text, 'Der Kommentar', 1, 5000);
     db.prepare('INSERT INTO comments (ticket_id, user_id, author_name, text) VALUES (?, ?, ?, ?)')
       .run(id, ctx.user.id, ctx.user.name, body);
@@ -241,6 +295,7 @@ function register(route) {
     const c = db.prepare('SELECT id, ticket_id, user_id FROM comments WHERE id = ?').get(parseId(ctx.params.id));
     if (!c) throw new HttpError(404, 'Kommentar nicht gefunden.');
     if (c.user_id !== ctx.user.id) throw new HttpError(403, 'Du kannst nur deine eigenen Kommentare ändern oder löschen.');
+    mustActiveTicket(c.ticket_id);
     return c;
   };
 
@@ -261,7 +316,7 @@ function register(route) {
 
   route('POST', '/api/tickets/:id/shots', (ctx) => {
     const id = parseId(ctx.params.id);
-    mustTicket(id);
+    mustActiveTicket(id);
     const written = [];
     try {
       storeShot(id, ctx.body.name, ctx.body.dataUrl, written);
@@ -285,6 +340,7 @@ function register(route) {
   route('DELETE', '/api/shots/:id', (ctx) => {
     const shot = db.prepare('SELECT id, ticket_id, file FROM shots WHERE id = ?').get(parseId(ctx.params.id));
     if (!shot) throw new HttpError(404, 'Screenshot nicht gefunden.');
+    mustActiveTicket(shot.ticket_id);
     db.prepare('DELETE FROM shots WHERE id = ?').run(shot.id);
     removeFiles([shot.file]);
     ctx.json(ticketById(shot.ticket_id));

@@ -100,6 +100,11 @@ if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email'
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email COLLATE NOCASE) WHERE email IS NOT NULL');
 
+// Migration: Archiv. NULL = aktiv, sonst Zeitpunkt der Archivierung.
+if (!db.prepare('PRAGMA table_info(tickets)').all().some((c) => c.name === 'archived_at')) {
+  db.exec('ALTER TABLE tickets ADD COLUMN archived_at TEXT');
+}
+
 /** Führt fn in einer Transaktion aus; bei einem Fehler wird alles zurückgerollt. */
 function tx(fn) {
   db.exec('BEGIN IMMEDIATE');
